@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <title>Gemini 3 口說訓練</title>
+    <style>
+        body { font-family: sans-serif; background: #f4f7f6; display: flex; flex-direction: column; align-items: center; padding: 20px; }
+        .card-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 15px; width: 100%; max-width: 800px; }
+        .card { background: white; padding: 20px; border-radius: 10px; cursor: pointer; text-align: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); transition: 0.3s; border: 2px solid transparent; }
+        .card:hover { border-color: #4A90E2; transform: translateY(-5px); }
+        
+        #practice-zone, #result-zone { display: none; background: white; padding: 30px; border-radius: 15px; box-shadow: 0 10px 20px rgba(0,0,0,0.1); width: 100%; max-width: 600px; text-align: center; }
+        .sentence { font-size: 24px; font-weight: bold; margin: 20px 0; min-height: 1.5em; }
+        .word { display: inline-block; margin: 0 4px; color: #333; }
+        .correct { color: #2ecc71; }
+        .wrong { color: #e74c3c; }
+
+        .btn { padding: 10px 20px; border-radius: 5px; border: none; cursor: pointer; font-weight: bold; margin: 5px; }
+        .btn-blue { background: #4A90E2; color: white; }
+        .btn-record.active { background: #e74c3c; animation: blink 1s infinite; }
+        @keyframes blink { 50% { opacity: 0.6; } }
+
+        /* 權限視窗 */
+        #auth-modal { position: fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); display:flex; justify-content:center; align-items:center; z-index:100; }
+        .modal-body { background: white; padding: 30px; border-radius: 10px; text-align: center; }
+    </style>
+</head>
+<body>
+
+    <div id="auth-modal">
+        <div class="modal-body">
+            <h3>🎤 需要麥克風權限</h3>
+            <p>請點擊下方按鈕並允許瀏覽器存取麥克風。</p>
+            <button class="btn btn-blue" onclick="initMic()">授權麥克風</button>
+        </div>
+    </div>
+
+    <div id="main-menu" style="width:100%; max-width:800px;">
+        <h1 style="text-align:center">選擇練習主題</h1>
+        <div class="card-grid" id="grid"></div>
+    </div>
+
+    <div id="practice-zone">
+        <h2 id="current-topic">主題</h2>
+        <p id="step-info">第 1 / 5 題</p>
+        <div class="sentence" id="sentence-display">載入中...</div>
+        <div>
+            <button class="btn btn-blue" onclick="playVoice()">🔊 聽示範</button>
+            <button class="btn btn-blue" id="record-btn" onclick="startRecognition()">🎤 開始跟讀</button>
+            <button class="btn" style="background:#ccc" onclick="nextQuestion()">跳過 ➔</button>
+        </div>
+        <p id="hint" style="color:#888; margin-top:15px;">點擊「開始跟讀」後念出句子</p>
+    </div>
+
+    <div id="result-zone">
+        <h1 style="color:#2ecc71">恭喜你完成！</h1>
+        <div id="stats" style="font-size: 20px; margin: 20px 0;"></div>
+        <button class="btn btn-blue" onclick="location.reload()">回首頁</button>
+    </div>
+
+<script>
+    // 這裡請填入部署後的 Apps Script URL
+    const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbwqhrrZkMxkzxBGNaBFKnaL3JJWljDlJHD-jUB_QCNzQ8IM5bpPGoKBewCykGdS7MDpaA/exec"; 
+    const topics = ["飯店入住", "餐廳點餐", "機場辦理", "購物詢價", "交通問路", "社交寒暄", "商務會議", "醫院就診", "預訂門票", "天氣討論"];
+    
+    let questions = [];
+    let qIndex = 0;
+    let totalScore = { correct: 0, words: 0 };
+
+    // 生成卡片
+    const grid = document.getElementById('grid');
+    topics.forEach(t => {
+        const div = document.createElement('div');
+        div.className = 'card';
+        div.innerHTML = `<h3>${t}</h3>`;
+        div.onclick = () => loadQuestions(t);
+        grid.appendChild(div);
+    });
+
+    async function initMic() {
+        try {
+            await navigator.mediaDevices.getUserMedia({ audio: true });
+            document.getElementById('auth-modal').style.display = 'none';
+        } catch (e) { alert("必須授權麥克風才能進行練習！"); }
+    }
+
+    async function loadQuestions(topic) {
+        document.getElementById('main-menu').style.display = 'none';
+        document.getElementById('practice-zone').style.display = 'block';
+        document.getElementById('current-topic').innerText = topic;
+
+        try {
+            const res = await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ topic }) });
+            const json = await res.json();
+            questions = json.data;
+            showQuestion();
+        } catch (e) { alert("連線失敗：" + e); }
+    }
+
+    function showQuestion() {
+        if (qIndex >= 5) return showFinal();
+        const s = questions[qIndex];
+        const box = document.getElementById('sentence-display');
+        box.innerHTML = s.split(' ').map(w => `<span class="word">${w}</span>`).join(' ');
+        document.getElementById('step-info').innerText = `第 ${qIndex + 1} / 5 題`;
+        document.getElementById('hint').innerText = "準備好後請開始跟讀";
+    }
+
+    function playVoice() {
+        const msg = new SpeechSynthesisUtterance(questions[qIndex]);
+        msg.lang = 'en-US';
+        window.speechSynthesis.speak(msg);
+    }
+
+    function startRecognition() {
+        const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Speech) return alert("您的瀏覽器不支援語音辨識，請使用 Chrome");
+
+        const rec = new Speech();
+        rec.lang = 'en-US';
+        const btn = document.getElementById('record-btn');
+        
+        rec.onstart = () => {
+            btn.classList.add('active');
+            btn.innerText = "🛑 正在聆聽...";
+        };
+
+        rec.onresult = (event) => {
+            const resultText = event.results[0][0].transcript.toLowerCase().replace(/[.,!?;]/g, "");
+            evaluate(resultText);
+        };
+
+        rec.onend = () => {
+            btn.classList.remove('active');
+            btn.innerText = "🎤 開始跟讀";
+        };
+        rec.start();
+    }
+
+    function evaluate(userText) {
+        const originalWords = questions[qIndex].toLowerCase().replace(/[.,!?;]/g, "").split(' ');
+        const userWords = userText.split(' ');
+        const spans = document.querySelectorAll('.word');
+        
+        let correctInThisTurn = 0;
+        originalWords.forEach((word, i) => {
+            if (userWords.includes(word)) {
+                spans[i].className = 'word correct';
+                correctInThisTurn++;
+            } else {
+                spans[i].className = 'word wrong';
+            }
+        });
+
+        totalScore.correct += correctInThisTurn;
+        totalScore.words += originalWords.length;
+        document.getElementById('hint').innerText = `辨識到："${userText}"`;
+        
+        setTimeout(nextQuestion, 2000);
+    }
+
+    function nextQuestion() {
+        qIndex++;
+        showQuestion();
+    }
+
+    function showFinal() {
+        document.getElementById('practice-zone').style.display = 'none';
+        document.getElementById('result-zone').style.display = 'block';
+        const acc = totalScore.words === 0 ? 0 : Math.round((totalScore.correct / totalScore.words) * 100);
+        document.getElementById('stats').innerHTML = `
+            完成題數：5 / 5<br>
+            單字正確率：${acc}%
+        `;
+    }
+</script>
+</body>
+</html>
